@@ -28,6 +28,7 @@ class TkApriltagFollowing(Node):
         self.declare_parameter('max_angular_speed', 0.5)
         self.declare_parameter('min_distance', 0.3)
         self.declare_parameter('update_rate', 10.0)
+        self.declare_parameter('tf_timeout', 0.1)
         
         # 获取坐标系参数
         self.source_frame = self.get_parameter('source_frame').value
@@ -41,6 +42,9 @@ class TkApriltagFollowing(Node):
         update_rate = self.get_parameter('update_rate').value
         self.timer = self.create_timer(1.0 / update_rate, self.timer_callback)
         
+        # 记录上次成功获取 TF 的时间
+        self.last_tf_time = None
+        
         self.get_logger().info('TK AprilTag Following Node Started')
         self.get_logger().info(f'Listening for transform: {self.source_frame} -> {self.target_frame}')
         self.get_logger().info(f'Publishing velocity commands to /{cmd_vel_topic}')
@@ -52,6 +56,22 @@ class TkApriltagFollowing(Node):
                 self.source_frame,
                 self.target_frame,
                 rclpy.time.Time())
+            
+            # 检查 TF 是否有更新
+            current_tf_time = transform.header.stamp
+            tf_timeout = self.get_parameter('tf_timeout').value
+            
+            # 如果是第一次获取或 TF 有更新
+            if self.last_tf_time is None or current_tf_time != self.last_tf_time:
+                self.last_tf_time = current_tf_time
+            else:
+                # TF 未更新，检查超时
+                elapsed = self.get_clock().now() - rclpy.time.Time.from_msg(current_tf_time)
+                if elapsed.nanoseconds / 1e9 > tf_timeout:
+                    self.get_logger().warn('TF not updated! Stopping robot.')
+                    cmd = Twist()
+                    self.cmd_vel_pub.publish(cmd)
+                    return
             
             # 提取位置和姿态信息
             trans = transform.transform.translation

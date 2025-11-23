@@ -17,3 +17,6 @@ tk_apriltag_following:
     
     # 更新频率
     update_rate: 10.0         # Hz
+    
+    # TF 超时设置
+    tf_timeout: 0.1           # TF 无更新超时时间（秒）
