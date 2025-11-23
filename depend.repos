@@ -1,0 +1,7 @@
+repositories:
+  src/apriltag_ros:
+    url: git@github.com:DedSecer/apriltag_ros.git
+    version: master
+  src/tk_apriltag_following:
+    url: git@github.com:DedSecer/tk_apriltag_following.git
+    version: main
