@@ -22,7 +22,7 @@ def generate_launch_description():
     
     realsense_launch = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(
-            os.path.join(apriltag_ros_share, 'launch', 'realsense_36h11.launch.yml')
+            os.path.join(apriltag_ros_share, 'launch', 'apriltag_36h11.launch.yml')
         )
     )
     
