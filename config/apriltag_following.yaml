@@ -1,0 +1,19 @@
+tk_apriltag_following:
+  ros__parameters:
+    # TF 坐标系配置
+    source_frame: 'camera_link'
+    target_frame: 'object'
+    
+    # 话题名称
+    cmd_vel_topic: 'cmd_vel'
+    
+    # 控制参数
+    target_distance: 0.5      # 目标保持距离（米）
+    linear_gain: 0.5          # 线速度增益
+    angular_gain: 1.0         # 角速度增益
+    max_linear_speed: 0.3     # 最大线速度（米/秒）
+    max_angular_speed: 0.5    # 最大角速度（弧度/秒）
+    min_distance: 0.3         # 最小安全距离（米）
+    
+    # 更新频率
+    update_rate: 10.0         # Hz

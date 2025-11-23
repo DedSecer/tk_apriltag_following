@@ -5,6 +5,8 @@ from rclpy.node import Node
 from tf2_ros import TransformException
 from tf2_ros.buffer import Buffer
 from tf2_ros.transform_listener import TransformListener
+from geometry_msgs.msg import Twist
+import math
 
 
 class TkApriltagFollowing(Node):
@@ -15,15 +17,33 @@ class TkApriltagFollowing(Node):
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)
         
-        # 定义坐标系
-        self.source_frame = 'camera_link'
-        self.target_frame = 'object'
+        # 声明参数
+        self.declare_parameter('source_frame', 'camera_link')
+        self.declare_parameter('target_frame', 'object')
+        self.declare_parameter('cmd_vel_topic', 'cmd_vel')
+        self.declare_parameter('target_distance', 0.5)
+        self.declare_parameter('linear_gain', 0.5)
+        self.declare_parameter('angular_gain', 1.0)
+        self.declare_parameter('max_linear_speed', 0.3)
+        self.declare_parameter('max_angular_speed', 0.5)
+        self.declare_parameter('min_distance', 0.3)
+        self.declare_parameter('update_rate', 10.0)
         
-        # 创建定时器，每秒查询一次变换
-        self.timer = self.create_timer(0.1, self.timer_callback)
+        # 获取坐标系参数
+        self.source_frame = self.get_parameter('source_frame').value
+        self.target_frame = self.get_parameter('target_frame').value
+        cmd_vel_topic = self.get_parameter('cmd_vel_topic').value
         
-        self.get_logger().info(f'TK AprilTag Following Node Started')
+        # 创建速度发布器
+        self.cmd_vel_pub = self.create_publisher(Twist, cmd_vel_topic, 10)
+        
+        # 创建定时器
+        update_rate = self.get_parameter('update_rate').value
+        self.timer = self.create_timer(1.0 / update_rate, self.timer_callback)
+        
+        self.get_logger().info('TK AprilTag Following Node Started')
         self.get_logger().info(f'Listening for transform: {self.source_frame} -> {self.target_frame}')
+        self.get_logger().info(f'Publishing velocity commands to /{cmd_vel_topic}')
     
     def timer_callback(self):
         try:
@@ -35,18 +55,56 @@ class TkApriltagFollowing(Node):
             
             # 提取位置和姿态信息
             trans = transform.transform.translation
-            rot = transform.transform.rotation
             
-            # 打印变换信息
+            # 计算距离和角度
+            # 假设相机朝向是 +X 方向，左右是 Y 方向
+            distance = math.sqrt(trans.x**2 + trans.y**2 + trans.z**2)
+            lateral_offset = trans.y  # 左右偏移
+            forward_distance = trans.x  # 前向距离
+            
+            # 获取参数
+            target_distance = self.get_parameter('target_distance').value
+            linear_gain = self.get_parameter('linear_gain').value
+            angular_gain = self.get_parameter('angular_gain').value
+            max_linear_speed = self.get_parameter('max_linear_speed').value
+            max_angular_speed = self.get_parameter('max_angular_speed').value
+            min_distance = self.get_parameter('min_distance').value
+            
+            # 创建速度消息
+            cmd = Twist()
+            
+            # 计算线速度（基于前向距离误差）
+            distance_error = forward_distance - target_distance
+            if forward_distance > min_distance:
+                cmd.linear.x = linear_gain * distance_error
+                # 限制最大速度
+                cmd.linear.x = max(-max_linear_speed, min(max_linear_speed, cmd.linear.x))
+            else:
+                cmd.linear.x = 0.0
+                self.get_logger().warn('Too close to target! Stopping.')
+            
+            # 计算角速度（基于左右偏移）
+            # 正X是左侧，需要右转（负角速度）
+            angle_error = math.atan2(lateral_offset, forward_distance)
+            cmd.angular.z = -angular_gain * angle_error
+            # 限制最大角速度
+            cmd.angular.z = max(-max_angular_speed, min(max_angular_speed, cmd.angular.z))
+            
+            # 发布速度命令
+            self.cmd_vel_pub.publish(cmd)
+            
+            # 打印调试信息
             self.get_logger().info(
-                f'\n=== Transform: {self.source_frame} -> {self.target_frame} ===\n'
-                f'Position: x={trans.x:.4f}, y={trans.y:.4f}, z={trans.z:.4f}\n'
-                f'Rotation: x={rot.x:.4f}, y={rot.y:.4f}, z={rot.z:.4f}, w={rot.w:.4f}\n'
-                f'=========================================='
+                f'\n=== AprilTag Following ===\n'
+                f'Distance: {distance:.3f}m | Forward: {forward_distance:.3f}m | Lateral: {lateral_offset:.3f}m\n'
+                f'Linear vel: {cmd.linear.x:.3f} m/s | Angular vel: {cmd.angular.z:.3f} rad/s\n'
+                f'=========================='
             )
             
         except TransformException as ex:
-            # 如果查询失败（例如还没有检测到标签），输出调试信息
+            # 如果查询失败（例如还没有检测到标签），停止机器人
+            cmd = Twist()
+            self.cmd_vel_pub.publish(cmd)
             self.get_logger().debug(
                 f'Could not transform {self.source_frame} to {self.target_frame}: {ex}')
 

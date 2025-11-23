@@ -9,7 +9,16 @@ import os
 
 
 def generate_launch_description():
+    # 获取包路径
     apriltag_ros_share = get_package_share_directory('apriltag_ros')
+    tk_apriltag_following_share = get_package_share_directory('tk_apriltag_following')
+    
+    # 配置文件路径
+    config_file = os.path.join(
+        tk_apriltag_following_share,
+        'config',
+        'apriltag_following.yaml'
+    )
     
     realsense_launch = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(
@@ -22,9 +31,7 @@ def generate_launch_description():
         executable='tk_apriltag_following',
         name='tk_apriltag_following',
         output='screen',
-        parameters=[{
-            'use_sim_time': False
-        }]
+        parameters=[config_file]
     )
     
     return LaunchDescription([
