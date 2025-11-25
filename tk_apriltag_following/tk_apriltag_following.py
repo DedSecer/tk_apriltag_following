@@ -5,7 +5,7 @@ from rclpy.node import Node
 from tf2_ros import TransformException
 from tf2_ros.buffer import Buffer
 from tf2_ros.transform_listener import TransformListener
-from geometry_msgs.msg import Twist
+from geometry_msgs.msg import TwistStamped
 import math
 
 
@@ -36,7 +36,7 @@ class TkApriltagFollowing(Node):
         cmd_vel_topic = self.get_parameter('cmd_vel_topic').value
         
         # 创建速度发布器
-        self.cmd_vel_pub = self.create_publisher(Twist, cmd_vel_topic, 10)
+        self.cmd_vel_pub = self.create_publisher(TwistStamped, cmd_vel_topic, 10)
         
         # 创建定时器
         update_rate = self.get_parameter('update_rate').value
@@ -69,7 +69,10 @@ class TkApriltagFollowing(Node):
                 elapsed = self.get_clock().now() - rclpy.time.Time.from_msg(current_tf_time)
                 if elapsed.nanoseconds / 1e9 > tf_timeout:
                     self.get_logger().warn('TF not updated! Stopping robot.')
-                    cmd = Twist()
+                    cmd = TwistStamped()
+                    cmd.header.stamp = self.get_clock().now().to_msg()
+                    cmd.header.frame_id = self.source_frame
+                    cmd.twist.linear.x = -0.1
                     self.cmd_vel_pub.publish(cmd)
                     return
             
@@ -91,24 +94,25 @@ class TkApriltagFollowing(Node):
             min_distance = self.get_parameter('min_distance').value
             
             # 创建速度消息
-            cmd = Twist()
+            cmd = TwistStamped()
+            cmd.header.stamp = self.get_clock().now().to_msg()
+            cmd.header.frame_id = self.source_frame
             
             # 计算线速度（基于前向距离误差）
             distance_error = forward_distance - target_distance
             if forward_distance > min_distance:
-                cmd.linear.x = linear_gain * distance_error
+                cmd.twist.linear.x = linear_gain * distance_error
                 # 限制最大速度
-                cmd.linear.x = max(-max_linear_speed, min(max_linear_speed, cmd.linear.x))
+                cmd.twist.linear.x = max(-max_linear_speed, min(max_linear_speed, cmd.twist.linear.x))
             else:
-                cmd.linear.x = 0.0
+                cmd.twist.linear.x = -0.1
                 self.get_logger().warn('Too close to target! Stopping.')
             
             # 计算角速度（基于左右偏移）
-            # 正X是左侧，需要右转（负角速度）
             angle_error = math.atan2(lateral_offset, forward_distance)
-            cmd.angular.z = -angular_gain * angle_error
+            cmd.twist.angular.z = angular_gain * angle_error
             # 限制最大角速度
-            cmd.angular.z = max(-max_angular_speed, min(max_angular_speed, cmd.angular.z))
+            cmd.twist.angular.z = max(-max_angular_speed, min(max_angular_speed, cmd.twist.angular.z))
             
             # 发布速度命令
             self.cmd_vel_pub.publish(cmd)
@@ -117,13 +121,16 @@ class TkApriltagFollowing(Node):
             self.get_logger().info(
                 f'\n=== AprilTag Following ===\n'
                 f'Distance: {distance:.3f}m | Forward: {forward_distance:.3f}m | Lateral: {lateral_offset:.3f}m\n'
-                f'Linear vel: {cmd.linear.x:.3f} m/s | Angular vel: {cmd.angular.z:.3f} rad/s\n'
+                f'Linear vel: {cmd.twist.linear.x:.3f} m/s | Angular vel: {cmd.twist.angular.z:.3f} rad/s\n'
                 f'=========================='
             )
             
         except TransformException as ex:
             # 如果查询失败（例如还没有检测到标签），停止机器人
-            cmd = Twist()
+            cmd = TwistStamped()
+            cmd.header.stamp = self.get_clock().now().to_msg()
+            cmd.header.frame_id = self.source_frame
+            cmd.twist.linear.x = -0.1
             self.cmd_vel_pub.publish(cmd)
             self.get_logger().debug(
                 f'Could not transform {self.source_frame} to {self.target_frame}: {ex}')
